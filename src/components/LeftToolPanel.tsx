@@ -268,7 +268,7 @@ export const LeftToolPanel: React.FC<LeftToolPanelProps> = (props) => {
   };
 
   return (
-    <div className="flex h-full min-h-0">
+    <div className="w-[356px] shrink-0 flex h-full min-h-0">
       {/* Vertical Sidebar Rail */}
       <aside
         aria-label="Menu alat editor"
@@ -299,7 +299,7 @@ export const LeftToolPanel: React.FC<LeftToolPanelProps> = (props) => {
       </aside>
 
       {/* Active Tool Drawer Panel */}
-      <section className="flex-1 min-w-0 bg-[#1d1e22] border border-[#303238] rounded-md flex flex-col overflow-hidden m-2 mr-0">
+      <section className="flex-1 min-w-0 bg-[#1d1e22] border border-[#303238] rounded-md flex flex-col overflow-hidden m-2">
         {/* Hidden inputs */}
         <input
           ref={mediaFileInputRef}
@@ -433,7 +433,7 @@ export const LeftToolPanel: React.FC<LeftToolPanelProps> = (props) => {
                           e.dataTransfer.setData('text/plain', item.id);
                           onDragStartMedia(item.id);
                         }}
-                        className={`group relative rounded-md overflow-hidden bg-[#25272c] border transition-colors ${
+                        className={`group relative min-w-0 rounded-md overflow-hidden bg-[#25272c] border transition-colors ${
                           isSelected
                             ? 'border-[#20c6a3] ring-1 ring-[#20c6a3]/40'
                             : isPreviewed
@@ -447,7 +447,7 @@ export const LeftToolPanel: React.FC<LeftToolPanelProps> = (props) => {
                             if (e.ctrlKey || e.metaKey) onToggleMediaSelect(item.id);
                             else onPreviewMedia(item);
                           }}
-                          className="w-full text-left cursor-pointer block"
+                          className="w-full min-w-0 overflow-hidden text-left cursor-pointer block"
                         >
                           <div className="h-[74px] bg-[#191b1f] relative flex items-center justify-center overflow-hidden">
                             {thumbSrc ? (
