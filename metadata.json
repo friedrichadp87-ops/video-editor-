@@ -1,0 +1,6 @@
+{
+  "name": "VideoEditor AI — Studio",
+  "description": "Editor video desktop bergaya CapCut PC dengan timeline multi-track, AI Tracking, potong otomatis, efek visual, filter warna, teks, audio mixer, penyimpanan lokal & cloud, serta ekspor video langsung di PC.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

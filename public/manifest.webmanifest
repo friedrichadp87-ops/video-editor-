@@ -1,0 +1,10 @@
+{
+  "name": "VideoEditor AI — Studio",
+  "short_name": "VideoEditor",
+  "description": "Editor video desktop multi-track bergaya CapCut PC dengan ekspor video langsung di komputer.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#151619",
+  "theme_color": "#151619",
+  "orientation": "landscape"
+}
