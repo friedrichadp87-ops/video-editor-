@@ -135,7 +135,7 @@ export async function saveCloudProject(record: SavedProjectRecord): Promise<stri
     updatedAt: new Date().toISOString(),
   };
   if (record.id && !record.id.startsWith('local-')) {
-    await handle.setDoc(handle.doc(handle.db, 'projects', record.id), payload);
+    await handle.setDoc(handle.doc(handle.db, 'projects', record.id), payload, { merge: true });
     return record.id;
   }
   const ref = await handle.addDoc(handle.collection(handle.db, 'projects'), payload);
