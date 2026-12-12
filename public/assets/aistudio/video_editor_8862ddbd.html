@@ -5561,6 +5561,12 @@ input[type="range"]{accent-color:#26c5a2}
       // to relink files with matching names. Files that do not match are imported normally.
       if (!folder) {
         let linkedCount = 0, importedCount = 0;
+        const timelineMediaIds = new Set([
+          ...clips.map(clip => String(clip.mediaId || '')),
+          ...editorLayers.map(layer => String(layer.mediaId || '')),
+          ...audioClips.map(clip => String(clip.mediaId || ''))
+        ].filter(Boolean));
+        const replacedMediaIds = new Set();
         files.forEach(file => {
           const normalizedName = file.name.toLocaleLowerCase();
           const normalizedType = String(file.type || '').toLowerCase();
@@ -5569,12 +5575,13 @@ input[type="range"]{accent-color:#26c5a2}
           const target = mediaItems.find(item =>
             item.name.toLocaleLowerCase() === normalizedName &&
             (!normalizedType || !item.type || item.type.toLowerCase() === normalizedType) &&
-            (item.driveFileId || item.offline)
+            (item.driveFileId || item.offline || timelineMediaIds.has(String(item.id)))
           );
           if (target) {
             target.file = file; target.url = null; target.offline = false;
             target.type = file.type || target.type; target.size = file.size; target.icon = iconFor(target.type);
             if (target.driveFileId) target.drivePendingUpdate = true;
+            replacedMediaIds.add(String(target.id));
             linkedCount++;
           } else if (addMediaFile(file)) {
             importedCount++;
@@ -5582,6 +5589,13 @@ input[type="range"]{accent-color:#26c5a2}
         });
         activeFolder = null; mediaCategory = 'Semua'; setMediaTab();
         renderClips(); renderEditorLayers(); renderAudioLists();
+        // Refresh the live preview so clips that reference the same media ID immediately use the replacement file.
+        if (replacedMediaIds.size && previewMode === 'timeline') {
+          void seekTimeline(currentTime, timelinePlaying);
+        } else if (previewMode === 'media' && previewMediaId && replacedMediaIds.has(String(previewMediaId))) {
+          const replacement = mediaItems.find(item => String(item.id) === String(previewMediaId));
+          if (replacement) void showVideoPreview(replacement, 'media', 0, false);
+        }
         const messages = [];
         if (linkedCount) messages.push(linkedCount + ' media lama diperbarui/ditautkan ulang');
         if (importedCount) messages.push(importedCount + ' media baru diimpor');
