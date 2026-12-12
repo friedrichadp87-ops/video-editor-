@@ -5559,7 +5559,7 @@ input[type="range"]{accent-color:#26c5a2}
 
       // When a cloud project has offline media, use the regular Upload Video picker
       // to relink files with matching names. Files that do not match are imported normally.
-      if (!folder && mediaItems.some(item => item.offline)) {
+      if (!folder) {
         let linkedCount = 0, importedCount = 0;
         files.forEach(file => {
           const normalizedName = file.name.toLocaleLowerCase();
