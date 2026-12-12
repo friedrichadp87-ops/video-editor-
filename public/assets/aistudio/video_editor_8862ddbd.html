@@ -2837,7 +2837,7 @@ input[type="range"]{accent-color:#26c5a2}
     measurementId: "G-083MZMQ6ST"
   };
 
-  let db = null, getFirestore = null, collection = null, addDoc = null, getDocs = null, doc = null, setDoc = null, deleteDoc = null;
+  let db = null, getFirestore = null, collection = null, addDoc = null, getDocs = null, getDoc = null, doc = null, setDoc = null, deleteDoc = null, runTransaction = null;
 
   const $ = selector => document.querySelector(selector);
   const $$ = selector => [...document.querySelectorAll(selector)];
@@ -2893,6 +2893,7 @@ input[type="range"]{accent-color:#26c5a2}
     openEditorView();
 
     currentProjectId = null;
+    currentProjectUpdatedAt = null;
     projectEpoch++;
     
     const today = new Date().toISOString().split('T')[0];
@@ -2984,6 +2985,7 @@ input[type="range"]{accent-color:#26c5a2}
             card.remove();
             if (currentProjectId === docSnap.id) {
               currentProjectId = null;
+              currentProjectUpdatedAt = null;
               const titleStatus = $('#projectTitle').querySelector('span');
               if (titleStatus) titleStatus.textContent = 'Belum disimpan';
             }
@@ -3017,7 +3019,7 @@ input[type="range"]{accent-color:#26c5a2}
         import("https://www.gstatic.com/firebasejs/10.8.1/firebase-firestore.js")
       ]);
       const app = firebaseAppModule.initializeApp(firebaseConfig);
-      ({ getFirestore, collection, addDoc, getDocs, doc, setDoc, deleteDoc } = firebaseStoreModule);
+      ({ getFirestore, collection, addDoc, getDocs, getDoc, doc, setDoc, deleteDoc, runTransaction } = firebaseStoreModule);
       db = getFirestore(app);
       console.log("Firebase berhasil terhubung!");
       if (!homeView.classList.contains('hidden')) await fetchProjects();
@@ -3038,6 +3040,7 @@ input[type="range"]{accent-color:#26c5a2}
 
   async function loadProjectFromCloud(id, data) {
     currentProjectId = id;
+    currentProjectUpdatedAt = data.updatedAt || null;
     explicitlyVisibleEmptyTracks = new Set(
       Array.isArray(data.state?.visibleEmptyTrackIds) ? data.state.visibleEmptyTrackIds.map(String) : []
     );
@@ -3118,11 +3121,23 @@ input[type="range"]{accent-color:#26c5a2}
     const projectData = buildProjectDataForCloud();
     try {
       if (currentProjectId) {
-        await setDoc(doc(db, 'projects', currentProjectId), projectData);
+        const projectRef = doc(db, 'projects', currentProjectId);
+        if (!runTransaction) throw new Error('Perlindungan sinkronisasi Firestore belum tersedia. Muat ulang aplikasi.');
+        await runTransaction(db, async (transaction) => {
+          const latest = await transaction.get(projectRef);
+          if (!latest.exists()) throw new Error('Proyek Cloud sudah tidak ditemukan. Muat ulang daftar proyek sebelum menyimpan.');
+          const latestUpdatedAt = latest.data().updatedAt || null;
+          if (String(latestUpdatedAt || '') !== String(currentProjectUpdatedAt || '')) {
+            throw new Error('Proyek ini sudah diperbarui dari editor lain (VideoEditor AI/Vica atau tab lain). Perubahan Anda belum dikirim agar data terbaru tidak tertimpa. Kembali ke Beranda lalu buka proyek ini lagi sebelum melanjutkan.');
+          }
+          // Merge preserves Vica-specific fields such as vicaProject/workspaceId.
+          transaction.set(projectRef, projectData, { merge: true });
+        });
       } else {
         const docRef = await addDoc(collection(db, 'projects'), projectData);
         currentProjectId = docRef.id;
       }
+      currentProjectUpdatedAt = projectData.updatedAt;
       const projectTitleStatus = $('#projectTitle').querySelector('span');
       if(projectTitleStatus) projectTitleStatus.textContent = 'Tersinkronisasi';
       if(!quiet) showToast('Berhasil disimpan ke Cloud!');
@@ -3160,6 +3175,8 @@ input[type="range"]{accent-color:#26c5a2}
   const tracksEl = $('#tracks');
 
   let currentProjectId = null;
+  // Loaded Firestore version; protects updates from another editor or browser tab.
+  let currentProjectUpdatedAt = null;
   let currentFile = null;
   let currentObjectUrl = null;
   let duration = 0;
@@ -3394,10 +3411,29 @@ input[type="range"]{accent-color:#26c5a2}
     return driveRootFolderId;
   }
 
-  async function uploadFileToGoogleDrive(file) {
+  async function uploadFileToGoogleDrive(file, existingDriveFileId = null) {
     const token = await getDriveAccessToken(true);
-    const folderId = await ensureDriveRootFolder();
     const mimeType = file.type || 'application/octet-stream';
+
+    // Existing timeline media keeps its ID; only the Drive file bytes are replaced.
+    if (existingDriveFileId) {
+      const updateUrl = `${DRIVE_UPLOAD_ROOT}/${encodeURIComponent(existingDriveFileId)}?uploadType=media&fields=id,name,mimeType,size,webViewLink,modifiedTime`;
+      const updateResponse = await fetch(updateUrl, {
+        method: 'PATCH',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': mimeType },
+        body: file
+      });
+      if (!updateResponse.ok) {
+        let message = '';
+        try { const data = await updateResponse.json(); message = data.error?.message || ''; } catch (_) {}
+        throw new Error(`Gagal memperbarui file Drive ${file.name} (${updateResponse.status})${message ? ': ' + message : ''}`);
+      }
+      const updated = await updateResponse.json();
+      if (!updated.id) throw new Error(`Google Drive tidak mengembalikan ID setelah memperbarui ${file.name}.`);
+      return updated;
+    }
+
+    const folderId = await ensureDriveRootFolder();
     const metadata = {
       name: file.name,
       mimeType,
@@ -3443,7 +3479,7 @@ input[type="range"]{accent-color:#26c5a2}
       if (!window.google?.accounts?.oauth2) throw new Error('Login Google belum siap. Muat ulang halaman, lalu coba lagi.');
       await connectGoogleDrive();
     }
-    const pending = mediaItems.filter(item => item.file && !item.driveFileId && /^(video|audio|image)\//.test(item.type || item.file.type || ''));
+    const pending = mediaItems.filter(item => item.file && (!item.driveFileId || item.drivePendingUpdate) && /^(video|audio|image)\//.test(item.type || item.file.type || ''));
     if (!pending.length) {
       const hasOffline = mediaItems.some(item => item.offline && item.driveFileId);
       if (hasOffline) showToast('Semua aset yang tersimpan di Drive perlu dimuat ulang. Klik Hubungkan Drive.');
@@ -3459,8 +3495,9 @@ input[type="range"]{accent-color:#26c5a2}
         const item = pending[i];
         setDriveStatus(`Mengunggah ${i + 1}/${pending.length}: ${item.name}`, 'busy');
         try {
-          const remote = await uploadFileToGoogleDrive(item.file);
+          const remote = await uploadFileToGoogleDrive(item.file, item.drivePendingUpdate ? item.driveFileId : null);
           item.driveFileId = remote.id;
+          item.drivePendingUpdate = false;
           item.driveWebViewLink = remote.webViewLink || `https://drive.google.com/file/d/${remote.id}/view`;
           item.driveMimeType = remote.mimeType || item.type;
           item.driveUploadedAt = new Date().toISOString();
@@ -5525,10 +5562,19 @@ input[type="range"]{accent-color:#26c5a2}
       if (!folder && mediaItems.some(item => item.offline)) {
         let linkedCount = 0, importedCount = 0;
         files.forEach(file => {
-          const target = mediaItems.find(item => item.offline && item.name.toLocaleLowerCase() === file.name.toLocaleLowerCase());
+          const normalizedName = file.name.toLocaleLowerCase();
+          const normalizedType = String(file.type || '').toLowerCase();
+          // Prefer an existing Drive-backed asset, even if it is currently online.
+          // Keeping its ID means clips already on the timeline use the replacement.
+          const target = mediaItems.find(item =>
+            item.name.toLocaleLowerCase() === normalizedName &&
+            (!normalizedType || !item.type || item.type.toLowerCase() === normalizedType) &&
+            (item.driveFileId || item.offline)
+          );
           if (target) {
             target.file = file; target.url = null; target.offline = false;
             target.type = file.type || target.type; target.size = file.size; target.icon = iconFor(target.type);
+            if (target.driveFileId) target.drivePendingUpdate = true;
             linkedCount++;
           } else if (addMediaFile(file)) {
             importedCount++;
@@ -5537,9 +5583,15 @@ input[type="range"]{accent-color:#26c5a2}
         activeFolder = null; mediaCategory = 'Semua'; setMediaTab();
         renderClips(); renderEditorLayers(); renderAudioLists();
         const messages = [];
-        if (linkedCount) messages.push(linkedCount + ' media offline ditautkan ulang');
+        if (linkedCount) messages.push(linkedCount + ' media lama diperbarui/ditautkan ulang');
         if (importedCount) messages.push(importedCount + ' media baru diimpor');
         showToast(messages.length ? messages.join('; ') + '.' : 'Tidak ada file media yang dapat diproses.');
+        if (mediaItems.some(item => item.drivePendingUpdate && item.file)) {
+          void uploadPendingMediaToDrive().catch(error => {
+            console.warn('Pembaruan media Google Drive tertunda:', error);
+            showToast('File lokal sudah ditautkan, tetapi pembaruan Drive belum selesai. Tekan tombol Simpan setelah Drive tersambung.');
+          });
+        }
       } else {
         importMediaFiles(files, folder);
       }
